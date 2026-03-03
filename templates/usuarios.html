@@ -14,8 +14,11 @@
                 <th>ID</th>
                 <th>Nome</th>
                 <th>Nome de Usuário</th>
+                <th>Papel</th>
                 <th>Criado em</th>
+                {% if is_admin %}
                 <th>Ações</th>
+                {% endif %}
             </tr>
         </thead>
         <tbody>
@@ -24,15 +27,24 @@
                 <td>{{ usuario.id }}</td>
                 <td>{{ usuario.nome }}</td>
                 <td>{{ usuario.username }}</td>
+                <td>
+                    {% if usuario.papel == 'admin' %}
+                    <span class="badge bg-danger">Admin</span>
+                    {% else %}
+                    <span class="badge bg-secondary">Usuário</span>
+                    {% endif %}
+                </td>
                 <td>{{ usuario.criado_em.strftime('%d/%m/%Y %H:%M') if usuario.criado_em else '' }}</td>
+                {% if is_admin %}
                 <td>
                     <a href="{{ url_for('edit_usuario', id=usuario.id) }}" class="btn btn-sm btn-warning">Editar</a>
                     <a href="{{ url_for('delete_usuario', id=usuario.id) }}" class="btn btn-sm btn-danger" onclick="return confirm('Tem certeza que deseja excluir este usuário?');">Excluir</a>
                 </td>
+                {% endif %}
             </tr>
             {% else %}
             <tr>
-                <td colspan="5" class="text-center">Nenhum usuário encontrado.</td>
+                <td colspan="6" class="text-center">Nenhum usuário encontrado.</td>
             </tr>
             {% endfor %}
         </tbody>

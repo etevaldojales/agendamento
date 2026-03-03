@@ -46,12 +46,12 @@ O Sistema de Agendamento é uma aplicação web para gerenciamento de agendament
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                         USUÁRIO (Browser)                                │
 │                                                                          │
-│   ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐ │
-│   │  Login   │  │ Register │  │Dashboard │  │  CRUD    │  │  Logout  │ │
-│   │  Form    │  │  Form    │  │  Page    │  │Agendamentos│ │          │ │
-│   └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘ │
-│        │             │             │             │             │       │
-│        └─────────────┴─────────────┴─────────────┴─────────────┘       │
+│   ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  │
+│   │  Login   │  │ Register │  │Dashboard │  │  CRUD    │  │  Logout  │  │
+│   │  Form    │  │  Form    │  │  Page    │  │Agendamentos│ │          │  │
+│   └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘  │
+│        │             │             │             │             │        │
+│        └─────────────┴─────────────┴─────────────┴─────────────┘        │
 │                                    │                                    │
 │                                    ▼                                    │
 │                      ┌─────────────────────────┐                        │
@@ -71,6 +71,11 @@ O Sistema de Agendamento é uma aplicação web para gerenciamento de agendament
 │                      │  │  Gerenciamento  │   │                        │
 │                      │  │  de Usuários    │   │                        │
 │                      │  └───────────────────┘  │                        │
+│                      │           │             │                        │
+│                      │  ┌────────▼────────┐   │                        │
+│                      │  │  Relatórios     │   │                        │
+│                      │  │  (Admin only)   │   │                        │
+│                      │  └───────────────────┘  │                        │
 │                      └───────────┬─────────────┘                        │
 │                                  │                                      │
 └──────────────────────────────────┼──────────────────────────────────────┘
@@ -83,9 +88,10 @@ O Sistema de Agendamento é uma aplicação web para gerenciamento de agendament
                     │  │   - id                 │  │
                     │  │   - nome               │  │
                     │  │   - username           │  │
-                    │  │   - password_hash      │  │
+                    │  │   - password_hash     │  │
+                    │  │   - papel             │  │
                     │  │   - criado_em          │  │
-                    │  │   - deleted_at         │  │
+                    │  │   - deleted_at        │  │
                     │  └────────────────────────┘  │
                     │                              │
                     │  ┌────────────────────────┐  │
@@ -176,7 +182,7 @@ O Sistema de Agendamento é uma aplicação web para gerenciamento de agendament
           │            │             │
 ```
 
-### 2.2 Gerenciamento de Agendamentos (CRUD)
+### 2.2 Gerenciamento de Agendamentos (CRUD) - Com Detecção de Conflitos
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -194,72 +200,61 @@ O Sistema de Agendamento é uma aplicação web para gerenciamento de agendament
           │  1. GET / (Lista com paginação)          │
           │─────────────────────────────────────────▶
           │                                          │
-          │  2. SELECT COUNT(*) FROM agendamentos    │
+          │  2. Verifica papel do usuário            │
+          │     (admin vs usuario)                   │
+          │                                          │
+          │  3. SELECT COUNT(*) FROM agendamentos    │
+          │     WHERE deleted_at IS NULL             │
+          │     + (usuario_id = ? se não admin)     │
           │◀─────────────────────────────────────────
           │                                          │
-          │  3. SELECT * FROM agendamentos           │
+          │  4. SELECT * FROM agendamentos           │
           │     ORDER BY data, hora                  │
           │     LIMIT X OFFSET Y                      │
           │◀─────────────────────────────────────────
           │                                          │
-          │  4. Renderiza index.html com dados       │
+          │  5. Renderiza index.html com dados       │
           │◀─────────────────────────────────────────
           │                                          │
           │═══════════════════════════════════════════│
           │           CRIAR AGENDAMENTO               │
           │═══════════════════════════════════════════│
-          │  5. GET /add (Formulário)                 │
+          │  6. GET /add (Formulário)                 │
           │─────────────────────────────────────────▶
           │                                          │
-          │  6. Renderiza add_agendamento.html       │
+          │  7. Renderiza add_agendamento.html       │
           │◀─────────────────────────────────────────
           │                                          │
-          │  7. POST /add (dados do formulário)       │
+          │  8. POST /add (dados do formulário)     │
           │─────────────────────────────────────────▶
           │                                          │
-          │  8. INSERT INTO agendamentos VALUES(...) │
+          │  9. Verifica conflito de horário:         │
+          │     SELECT id FROM agendamentos           │
+          │     WHERE data_agendamento = ?           │
+          │     AND hora_agendamento = ?             │
+          │     AND deleted_at IS NULL                │
           │◀─────────────────────────────────────────
           │                                          │
-          │  9. Redirect to / (sucesso)              │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │═══════════════════════════════════════════│
-          │           EDITAR AGENDAMENTO               │
-          │═══════════════════════════════════════════│
-          │  10. GET /edit/<id> (Formulário)          │
-          │─────────────────────────────────────────▶
-          │                                          │
-          │  11. SELECT * FROM agendamentos WHERE id  │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │  12. Renderiza edit_agendamento.html     │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │  13. POST /edit/<id> (dados atualizados) │
-          │─────────────────────────────────────────▶
-          │                                          │
-          │  14. UPDATE agendamentos SET... WHERE id │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │  15. Redirect to / (sucesso)              │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │═══════════════════════════════════════════│
-          │           EXCLUIR AGENDAMENTO              │
-          │═══════════════════════════════════════════│
-          │  16. GET /delete/<id>                     │
-          │─────────────────────────────────────────▶
-          │                                          │
-          │  17. UPDATE agendamentos SET              │
-          │      deleted_at = NOW() WHERE id         │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │  18. Redirect to / (sucesso)              │
-          │◀─────────────────────────────────────────
-          │                                          │
+          │     ┌──────────────┐                      │
+          │     │  CONFLITO?   │                      │
+          │     └──────┬───────┘                      │
+          │            │                               │
+│          ▼           ▼                               │
+│    ┌─────────┐  ┌─────────┐                        │
+│    │  SIM    │  │  NÃO    │                        │
+│    └────┬────┘  └────┬────┘                        │
+│         │            │                               │
+│         │     ┌──────┴──────┐                       │
+│         │     │INSERT INTO  │                       │
+│         │     │agendamentos │                       │
+│         │     └──────┬──────┘                       │
+│         │            │                               │
+│    10. Flash     11. Redirect to /                  │
+│    Error + Redir                          │
+│         │            │                               │
 ```
 
-### 2.3 Gerenciamento de Usuários (CRUD)
+### 2.3 Gerenciamento de Usuários (CRUD) - Com RBAC
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -272,79 +267,102 @@ O Sistema de Agendamento é uma aplicação web para gerenciamento de agendament
    └──────┬───────┘                          └──────┬───────┘
           │                                          │
           │═══════════════════════════════════════════│
-          │           REGISTRAR USUÁRIO               │
+          │           ACESSO À PÁGINA DE USUÁRIOS     │
           │═══════════════════════════════════════════│
-          │  1. GET /register (Formulário)            │
+          │  1. GET /usuarios                         │
           │─────────────────────────────────────────▶
           │                                          │
-          │  2. Renderiza register.html              │
-          │◀─────────────────────────────────────────
+          │  2. Verifica @admin_required             │
+          │     (papel = 'admin')                    │
           │                                          │
-          │  3. POST /register (dados)               │
-          │─────────────────────────────────────────▶
-          │                                          │
-          │  4. Valida dados (username, password)    │
-          │                                          │
-          │  5. Hash da senha (set_password)         │
-          │                                          │
-          │  6. INSERT INTO usuarios VALUES(...)     │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │  7. Redirect to /login ou /usuarios      │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │═══════════════════════════════════════════│
-          │           LISTAR USUÁRIOS                 │
-          │═══════════════════════════════════════════│
-          │  8. GET /usuarios (Lista com paginação)  │
-          │─────────────────────────────────────────▶
-          │                                          │
-          │  9. SELECT COUNT(*) FROM usuarios        │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │  10. SELECT * FROM usuarios              │
-          │      ORDER BY nome                       │
-          │      LIMIT X OFFSET Y                    │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │  11. Renderiza usuarios.html com dados   │
-          │◀─────────────────────────────────────────
-          │                                          │
+          │     ┌──────────────┐                      │
+          │     │  É ADMIN?   │                      │
+          │     └──────┬───────┘                      │
+          │            │                               │
+│          ▼           ▼                               │
+│    ┌─────────┐  ┌─────────┐                        │
+│    │  SIM    │  │  NÃO    │                        │
+│    └────┬────┘  └────┬────┘                        │
+│         │            │                               │
+│    3. SELECT    3. Redirect                        │
+│    COUNT/SELECT │ to /index                        │
+│    FROM usuarios│ + Flash Error                    │
+│         │            │                               │
+          │            │                               │
           │═══════════════════════════════════════════│
           │           EDITAR USUÁRIO                  │
           │═══════════════════════════════════════════│
-          │  12. GET /usuarios/edit/<id>             │
+          │  4. POST /usuarios/edit/<id>            │
           │─────────────────────────────────────────▶
           │                                          │
-          │  13. SELECT * FROM usuarios WHERE id     │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │  14. Renderiza edit_usuario.html         │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │  15. POST /usuarios/edit/<id>            │
-          │─────────────────────────────────────────▶
-          │                                          │
-          │  16. UPDATE usuarios SET... WHERE id     │
-          │◀─────────────────────────────────────────
-          │                                          │
-          │  17. Redirect to /usuarios (sucesso)     │
+          │  5. UPDATE usuarios SET... WHERE id     │
           │◀─────────────────────────────────────────
           │                                          │
           │═══════════════════════════════════════════│
           │           EXCLUIR USUÁRIO                 │
           │═══════════════════════════════════════════│
-          │  18. GET /usuarios/delete/<id>            │
+          │  6. GET /usuarios/delete/<id>            │
           │─────────────────────────────────────────▶
           │                                          │
-          │  19. Verifica se não é auto-exclusão     │
-          │      (g.user['id'] != id)                 │
+          │  7. Verifica auto-exclusão:              │
+          │     g.user['id'] == id?                  │
           │                                          │
-          │  20. UPDATE usuarios SET                  │
-          │      deleted_at = NOW() WHERE id         │
+          │     ┌──────────────┐                      │
+          │     │  AUTO-EXCL.? │                      │
+          │     └──────┬───────┘                      │
+          │            │                               │
+│          ▼           ▼                               │
+│    ┌─────────┐  ┌─────────┐                        │
+│    │  SIM    │  │  NÃO    │                        │
+│    └────┬────┘  └────┬────┘                        │
+│         │            │                               │
+│    8. Flash    9. UPDATE                           │
+│    Error +    usuarios SET                         │
+│    Redirect   deleted_at = NOW()                   │
+│         │            │                               │
+```
+
+### 2.4 Relatórios (Admin Only)
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                 PROCESSO: RELATÓRIOS                            │
+└─────────────────────────────────────────────────────────────────┘
+
+   ┌──────────────┐                          ┌──────────────┐
+   │   Admin      │                          │     MySQL    │
+   │  (Browser)   │                          │  Database    │
+   └──────┬───────┘                          └──────┬───────┘
+          │                                          │
+          │  1. GET /relatorios                     │
+          │─────────────────────────────────────────▶
+          │                                          │
+          │  2. Verifica @admin_required            │
+          │                                          │
+          │  3. Renderiza relatorios.html           │
           │◀─────────────────────────────────────────
           │                                          │
-          │  21. Redirect to /usuarios (sucesso)      │
+          │═══════════════════════════════════════════│
+          │           DADOS DOS RELATÓRIOS            │
+          │═══════════════════════════════════════════│
+          │  4. GET /relatorios/dados               │
+          │     ?data_inicio=...&data_fim=...       │
+          │─────────────────────────────────────────▶
+          │                                          │
+          │  5. SELECT a.*, u.nome as usuario_nome │
+          │     FROM agendamentos a                  │
+          │     LEFT JOIN usuarios u                │
+          │     WHERE a.deleted_at IS NULL          │
+          │     AND a.data_agendamento BETWEEN     │
+          │     data_inicio AND data_fim            │
+          │◀─────────────────────────────────────────
+          │                                          │
+          │  6. Calcula estatísticas:               │
+          │     - Total por usuário                  │
+          │     - Total por dia                      │
+          │     - Total por mês                      │
+          │                                          │
+          │  7. Retorna JSON com dados              │
           │◀─────────────────────────────────────────
           │                                          │
 ```
@@ -363,17 +381,38 @@ O Sistema de Agendamento é uma aplicação web para gerenciamento de agendament
 
 ### Fluxo 2: Gerenciamento de Agendamentos
 1. Usuário logado acessa página inicial
-2. Flask consulta agendamentos com paginação
-3. Dados são renderizados em tabela HTML
-4. Usuário pode criar/editar/excluir agendamentos
-5. Todas as operações são persistidas no banco de dados
+2. Flask verifica função do usuário (admin/usuario)
+3. Se admin: retorna todos agendamentos
+4. Se usuário: retorna apenas agendamentos propios
+5. Sistema calcula paginação
+6. Dados são renderizados em tabela HTML
 
-### Fluxo 3: Gerenciamento de Usuários
-1. Usuário logado acessa список de usuários
-2. Flask consulta usuários com paginação
-3. Usuário pode criar/editar/excluir usuários
-4. Soft delete marca registros como excluídos
-5. Não permite auto-exclusão do usuário logado
+### Fluxo 3: Detecção de Conflitos
+1. Usuário tenta criar agendamento
+2. Sistema verifica se já existe agendamento no mesmo horário
+3. Se conflito: exibe mensagem de erro
+4. Se livre: permite agendamento
+
+### Fluxo 4: Controle de Acesso (RBAC)
+1. Usuário tenta acessar rota protegida
+2. Sistema verifica autenticação (session)
+3. Se rota exige admin: verifica papel do usuário
+4. Se não autorizado: redireciona com mensagem de erro
+
+### Fluxo 5: Gerenciamento de Usuários
+1. Usuário com papel 'admin' acessa /usuarios
+2. Flask lista todos os usuários com paginação
+3. Admin pode criar/editar/excluir usuários
+4. Sistema impede auto-exclusão
+
+### Fluxo 6: Relatórios
+1. Usuário admin acessa /relatorios
+2. Seleciona período (data_inicio, data_fim)
+3. Sistema retorna dados em JSON
+4. Frontend exibe estatísticas:
+   - Total de agendamentos por usuário
+   - Total de agendamentos por dia
+   - Total de agendamentos por mês
 
 ---
 
@@ -388,6 +427,7 @@ O Sistema de Agendamento é uma aplicação web para gerenciamento de agendament
 │ nome            │ VARCHAR(255)     │ Nome completo               │
 │ username        │ VARCHAR(255)     │ Nome de usuário (único)     │
 │ password_hash   │ VARCHAR(255)     │ Hash da senha               │
+│ papel           │ VARCHAR(50)      │ Função (admin/usuario)      │
 │ criado_em       │ TIMESTAMP        │ Data de criação             │
 │ deleted_at      │ DATETIME         │ Data de exclusão (soft)    │
 └─────────────────┴──────────────────┴────────────────────────────┘
@@ -404,9 +444,9 @@ O Sistema de Agendamento é uma aplicação web para gerenciamento de agendament
 │ telefone_cliente │ VARCHAR(20)      │ Telefone do cliente         │
 │ data_agendamento │ DATE             │ Data do agendamento         │
 │ hora_agendamento │ TIME             │ Hora do agendamento         │
-│ descricao        │ TEXT             │ Descrição do serviço        │
-│ usuario_id       │ INT (FK)         │ Usuário que criou           │
-│ criado_em        │ TIMESTAMP        │ Data de criação             │
+│ descricao        │ TEXT             │ Descrição do serviço       │
+│ usuario_id       │ INT (FK)         │ Usuário que criou          │
+│ criado_em        │ TIMESTAMP        │ Data de criação            │
 │ deleted_at       │ DATETIME         │ Data de exclusão (soft)    │
 └──────────────────┴──────────────────┴────────────────────────────┘
 ```
@@ -418,5 +458,7 @@ O Sistema de Agendamento é uma aplicação web para gerenciamento de agendament
 - **DFD**: Data Flow Diagram (Diagrama de Fluxo de Dados)
 - **AI**: Auto Increment
 - **PK**: Primary Key (Chave Primária)
+- **FK**: Foreign Key (Chave Estrangeira)
+- **RBAC**: Role-Based Access Control (Controle de Acesso Baseado em Funções)
 - **Soft Delete**: Exclusão lógica (marcação de registro como excluído)
 - **CRUD**: Create, Read, Update, Delete

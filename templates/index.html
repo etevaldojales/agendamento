@@ -13,7 +13,9 @@
                 <th>Data</th>
                 <th>Hora</th>
                 <th>Usuário</th>
+                {% if is_admin or current_user_id %}
                 <th>Ações</th>
+                {% endif %}
             </tr>
         </thead>
         <tbody>
@@ -23,10 +25,12 @@
                 <td>{{ agendamento.data_agendamento.strftime('%d/%m/%Y') }}</td>
                 <td>{{ agendamento.hora_agendamento }}</td>
                 <td>{{ agendamento.usuario_nome }}</td>
+                {% if is_admin or current_user_id == agendamento.usuario_id %}
                 <td>
                     <a href="{{ url_for('edit_agendamento', id=agendamento.id) }}" class="btn btn-sm btn-warning">Editar</a>
                     <a href="{{ url_for('delete_agendamento', id=agendamento.id) }}" class="btn btn-sm btn-danger" onclick="return confirm('Tem certeza que deseja excluir?')">Excluir</a>
                 </td>
+                {% endif %}
             </tr>
             {% else %}
             <tr>

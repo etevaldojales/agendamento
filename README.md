@@ -105,9 +105,35 @@ agendamento/
 ### Gerenciamento de Usuários
 - Criar novo usuário
 - Listar usuários com paginação
-- Editar usuário (nome, username, senha)
+- Editar usuário (nome, username, senha, papel)
 - Excluir usuário (soft delete)
 - Proteção contra auto-exclusão
+- Somente administradores podem gerenciar usuários
+
+### Controle de Acesso (RBAC)
+- Sistema de funções: `admin` e `usuario`
+- Administradores podem:
+  - Visualizar todos os agendamentos do sistema
+  - Criar, editar e excluir qualquer agendamento
+  - Acessar relatórios e estatísticas
+  - Gerenciar usuários (criar, editar, excluir)
+- Usuários comuns podem:
+  - Visualizar apenas seus próprios agendamentos
+  - Criar, editar e excluir apenas seus próprios agendamentos
+
+### Relatórios
+- Dashboard de relatórios (apenas admin)
+- Estatísticas por período (data_inicio, data_fim)
+- Total de agendamentos por usuário
+- Total de agendamentos por dia
+- Total de agendamentos por mês
+- Visualização de dados em formato JSON
+
+### Recursos Avançados
+- Detecção de conflitos: impede agendamento no mesmo horário
+- Soft delete: dados não são removidos do banco
+- Paginação em todas as listas
+- Feedback visual com mensagens flash (Bootstrap alerts)
 
 ## Banco de Dados
 
@@ -132,6 +158,7 @@ agendamento/
 | nome | VARCHAR(255) | Nome do usuário |
 | username | VARCHAR(255) | Nome de usuário (único) |
 | password_hash | VARCHAR(255) | Hash da senha |
+| papel | VARCHAR(50) | Função do usuário (admin/usuario) |
 | criado_em | TIMESTAMP | Data de criação |
 | deleted_at | DATETIME | Data de exclusão (soft delete) |
 
@@ -149,6 +176,9 @@ agendamento/
 | GET | `/usuarios` | Lista de usuários (protegido) |
 | GET/POST | `/usuarios/edit/<id>` | Editar usuário (protegido) |
 | GET | `/usuarios/delete/<id>` | Excluir usuário (protegido) |
+| GET | `/relatorios` | Dashboard de relatórios (admin) |
+| GET | `/relatorios/dados` | Dados dos agendamentos para relatórios (admin) |
+| GET | `/relatorios/usuarios` | Dados dos usuários para relatórios (admin) |
 
 ## Licença
 

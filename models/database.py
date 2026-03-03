@@ -84,12 +84,23 @@ def create_usuarios_table(cursor):
         `nome` VARCHAR(255) NOT NULL,
         `username` VARCHAR(255) NOT NULL UNIQUE,
         `password_hash` VARCHAR(255) NOT NULL,
+        `papel` ENUM('admin', 'usuario') NOT NULL DEFAULT 'usuario',
         `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         `deleted_at` DATETIME DEFAULT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     """
     cursor.execute(create_table_query)
     print(f"Tabela '{table_name}' verificada/criada.")
+
+def add_papel_column(cursor):
+    """Adiciona a coluna papel na tabela usuarios se não existir."""
+    try:
+        cursor.execute("SELECT papel FROM usuarios LIMIT 1")
+        cursor.fetchone()  # Consome o resultado para evitar "Unread result found"
+    except mysql.connector.Error:
+        # Coluna não existe, vamos adicioná-la
+        cursor.execute("ALTER TABLE usuarios ADD COLUMN papel ENUM('admin', 'usuario') NOT NULL DEFAULT 'usuario' AFTER password_hash")
+        print("Coluna 'papel' adicionada à tabela 'usuarios'.")
 
 
 def init_db():
@@ -115,6 +126,7 @@ def init_db():
             create_agendamentos_table(cursor)
             create_usuarios_table(cursor)
             add_usuario_id_column(cursor)
+            add_papel_column(cursor)
             conn.commit()
             cursor.close()
             conn.close()

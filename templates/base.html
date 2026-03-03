@@ -22,16 +22,22 @@
                     <li class="nav-item">
                         <a class="nav-link" href="{{ url_for('add_agendamento') }}">Novo Agendamento</a>
                     </li>
+                    {% if is_admin %}
                     <li class="nav-item">
                         <a class="nav-link" href="{{ url_for('list_usuarios') }}">Usuários</a>
                     </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('relatorios') }}">Relatórios</a>
+                    </li>
+                    {% endif %}
                     {% endif %}
                 </ul>
                 <ul class="navbar-nav">
                     {% if g.user %}
                         <li class="nav-item">
                             <span class="navbar-text me-3">
-                                Olá, <strong>{{ g.user['nome'] }}</strong>
+                                Olá, <strong>{{ g.user['nome'] }}</strong> 
+                                {% if is_admin %}(Admin){% endif %}
                             </span>
                         </li>
                         <li class="nav-item">

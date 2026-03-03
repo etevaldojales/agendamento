@@ -7,7 +7,27 @@ from models.usuario import set_password, check_password
 app = Flask(__name__)
 app.secret_key = b'_5#y2L"F4Q8z\n\xec]/'
 
-# --- Autenticação ---
+# --- ACL (Access Control List) ---
+
+def is_admin():
+    """Retorna True se o usuário atual é admin."""
+    return g.user and g.user.get('papel') == 'admin'
+
+def is_owner(user_id):
+    """Retorna True se o usuário atual é o proprietário do recurso."""
+    return g.user and g.user.get('id') == user_id
+
+def admin_required(view):
+    """Decorator que verifica se o usuário é admin."""
+    @functools.wraps(view)
+    def wrapped_view(**kwargs):
+        if g.user is None:
+            return redirect(url_for('login'))
+        if not is_admin():
+            flash('Acesso restrito a administradores.', 'danger')
+            return redirect(url_for('index'))
+        return view(**kwargs)
+    return wrapped_view
 
 def login_required(view):
     """Decorator que redireciona para a tela de login se o usuário não estiver logado."""
@@ -17,6 +37,14 @@ def login_required(view):
             return redirect(url_for('login'))
         return view(**kwargs)
     return wrapped_view
+
+@app.context_processor
+def inject_user():
+    """Injeta variáveis globais para os templates."""
+    return dict(
+        is_admin=is_admin() if g.user else False,
+        current_user_id=g.user['id'] if g.user else None
+    )
 
 @app.before_request
 def load_logged_in_user():
@@ -75,7 +103,7 @@ def logout():
 
 @app.route('/register', methods=('GET', 'POST'))
 def register():
-    """Registra um novo usuário. Aberto para qualquer um ou apenas para admin?"""
+    """Registra um novo usuário."""
     if request.method == 'POST':
         nome = request.form['nome']
         username = request.form['username']
@@ -93,8 +121,8 @@ def register():
         if error is None:
             try:
                 cursor.execute(
-                    'INSERT INTO usuarios (nome, username, password_hash) VALUES (%s, %s, %s)',
-                    (nome, username, set_password(password))
+                    'INSERT INTO usuarios (nome, username, password_hash, papel) VALUES (%s, %s, %s, %s)',
+                    (nome, username, set_password(password), 'usuario')
                 )
                 conn.commit()
             except conn.IntegrityError:
@@ -115,10 +143,10 @@ def register():
     return render_template('register.html')
 
 @app.route('/usuarios')
-@login_required
+@admin_required
 def list_usuarios():
     page = request.args.get('page', 1, type=int)
-    PER_PAGE = 2
+    PER_PAGE = 10
     offset = (page - 1) * PER_PAGE
 
     conn = get_db_connection()
@@ -131,7 +159,7 @@ def list_usuarios():
 
     # Obter os usuários da página atual
     cursor.execute(
-        'SELECT id, nome, username, criado_em FROM usuarios WHERE deleted_at IS NULL ORDER BY nome LIMIT %s OFFSET %s',
+        'SELECT id, nome, username, papel, criado_em FROM usuarios WHERE deleted_at IS NULL ORDER BY nome LIMIT %s OFFSET %s',
         (PER_PAGE, offset)
     )
     usuarios = cursor.fetchall()
@@ -142,11 +170,11 @@ def list_usuarios():
     return render_template('usuarios.html', usuarios=usuarios, page=page, total_pages=total_pages)
 
 @app.route('/usuarios/edit/<int:id>', methods=['GET', 'POST'])
-@login_required
+@admin_required
 def edit_usuario(id):
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
-    cursor.execute('SELECT id, nome, username FROM usuarios WHERE id = %s AND deleted_at IS NULL', (id,))
+    cursor.execute('SELECT id, nome, username, papel FROM usuarios WHERE id = %s AND deleted_at IS NULL', (id,))
     usuario = cursor.fetchone()
     cursor.close()
 
@@ -158,6 +186,7 @@ def edit_usuario(id):
         nome = request.form['nome']
         username = request.form['username']
         password = request.form.get('password')
+        papel = request.form.get('papel', 'usuario')
         
         update_cursor = conn.cursor()
         error = None
@@ -166,14 +195,14 @@ def edit_usuario(id):
             if password:
                 # Se uma nova senha foi fornecida, atualiza o hash
                 update_cursor.execute(
-                    "UPDATE usuarios SET nome = %s, username = %s, password_hash = %s WHERE id = %s",
-                    (nome, username, set_password(password), id)
+                    "UPDATE usuarios SET nome = %s, username = %s, password_hash = %s, papel = %s WHERE id = %s",
+                    (nome, username, set_password(password), papel, id)
                 )
             else:
-                # Caso contrário, atualiza apenas nome e username
+                # Caso contrário, atualiza apenas nome, username e papel
                 update_cursor.execute(
-                    "UPDATE usuarios SET nome = %s, username = %s WHERE id = %s",
-                    (nome, username, id)
+                    "UPDATE usuarios SET nome = %s, username = %s, papel = %s WHERE id = %s",
+                    (nome, username, papel, id)
                 )
             conn.commit()
         except conn.IntegrityError:
@@ -191,7 +220,7 @@ def edit_usuario(id):
     return render_template('edit_usuario.html', usuario=usuario)
 
 @app.route('/usuarios/delete/<int:id>')
-@login_required
+@admin_required
 def delete_usuario(id):
     # Regra de negócio: não permitir que o usuário se auto-delete
     if g.user and g.user['id'] == id:
@@ -210,17 +239,11 @@ def delete_usuario(id):
 
 # --- CRUD de Agendamentos ---
 
-import math
-
-# ... (código anterior) ...
-
-# --- CRUD de Agendamentos ---
-
 @app.route('/')
 @login_required
 def index():
     page = request.args.get('page', 1, type=int)
-    PER_PAGE = 2
+    PER_PAGE = 10
     offset = (page - 1) * PER_PAGE
     
     conn = get_db_connection()
@@ -230,26 +253,47 @@ def index():
     if conn:
         cursor = conn.cursor(dictionary=True)
         
+        # Se for admin, mostra todos os agendamentos
+        # Se for usuário comum, mostra apenas os seus próprios agendamentos
+        if is_admin():
+            query_count = 'SELECT COUNT(*) as count FROM agendamentos WHERE deleted_at IS NULL'
+            query = """
+                SELECT a.*, u.nome as usuario_nome, u.username as usuario_username
+                FROM agendamentos a
+                LEFT JOIN usuarios u ON a.usuario_id = u.id
+                WHERE a.deleted_at IS NULL 
+                ORDER BY a.data_agendamento, a.hora_agendamento
+                LIMIT %s OFFSET %s
+            """
+        else:
+            query_count = 'SELECT COUNT(*) as count FROM agendamentos WHERE deleted_at IS NULL AND usuario_id = %s'
+            query = """
+                SELECT a.*, u.nome as usuario_nome, u.username as usuario_username
+                FROM agendamentos a
+                LEFT JOIN usuarios u ON a.usuario_id = u.id
+                WHERE a.deleted_at IS NULL AND a.usuario_id = %s
+                ORDER BY a.data_agendamento, a.hora_agendamento
+                LIMIT %s OFFSET %s
+            """
+        
         # Obter o total de itens para calcular as páginas
-        cursor.execute('SELECT COUNT(*) as count FROM agendamentos WHERE deleted_at IS NULL')
+        if is_admin():
+            cursor.execute(query_count)
+        else:
+            cursor.execute(query_count, (g.user['id'],))
         total_agendamentos = cursor.fetchone()['count']
         
         # Obter os itens da página atual com dados do usuário
-        query = """
-            SELECT a.*, u.nome as usuario_nome, u.username as usuario_username
-            FROM agendamentos a
-            LEFT JOIN usuarios u ON a.usuario_id = u.id
-            WHERE a.deleted_at IS NULL 
-            ORDER BY a.data_agendamento, a.hora_agendamento
-            LIMIT %s OFFSET %s
-        """
-        cursor.execute(query, (PER_PAGE, offset))
+        if is_admin():
+            cursor.execute(query, (PER_PAGE, offset))
+        else:
+            cursor.execute(query, (g.user['id'], PER_PAGE, offset))
         agendamentos = cursor.fetchall()
         
         cursor.close()
         conn.close()
 
-    total_pages = math.ceil(total_agendamentos / PER_PAGE)
+    total_pages = math.ceil(total_agendamentos / PER_PAGE) if total_agendamentos > 0 else 1
 
     return render_template('index.html', 
                            agendamentos=agendamentos, 
@@ -330,6 +374,23 @@ def add_agendamento():
 def edit_agendamento(id):
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
+    
+    # Primeiro, verifica se o agendamento existe
+    cursor.execute('SELECT * FROM agendamentos WHERE id = %s AND deleted_at IS NULL', (id,))
+    agendamento = cursor.fetchone()
+    
+    if not agendamento:
+        cursor.close()
+        conn.close()
+        flash('Agendamento não encontrado ou já foi excluído.', 'warning')
+        return redirect(url_for('index'))
+    
+    # Verifica se o usuário tem permissão para editar (owner ou admin)
+    if not is_admin() and agendamento['usuario_id'] != g.user['id']:
+        cursor.close()
+        conn.close()
+        flash('Você não tem permissão para editar este agendamento.', 'danger')
+        return redirect(url_for('index'))
 
     if request.method == 'POST':
         nome_cliente = request.form['nome_cliente']
@@ -363,19 +424,14 @@ def edit_agendamento(id):
         )
         conn.commit()
         update_cursor.close()
+        cursor.close()
         conn.close()
         flash('Agendamento atualizado com sucesso!', 'success')
         
         return redirect(url_for('index'))
     
-    cursor.execute('SELECT * FROM agendamentos WHERE id = %s AND deleted_at IS NULL', (id,))
-    agendamento = cursor.fetchone()
     cursor.close()
     conn.close()
-    
-    if not agendamento:
-        flash('Agendamento não encontrado ou já foi excluído.', 'warning')
-        return redirect(url_for('index'))
     
     # Convert date and time to string for the form
     if agendamento and agendamento['data_agendamento']:
@@ -393,13 +449,159 @@ def edit_agendamento(id):
 def delete_agendamento(id):
     conn = get_db_connection()
     if conn:
-        cursor = conn.cursor()
+        cursor = conn.cursor(dictionary=True)
+        
+        # Primeiro verifica se o agendamento existe
+        cursor.execute('SELECT usuario_id FROM agendamentos WHERE id = %s AND deleted_at IS NULL', (id,))
+        agendamento = cursor.fetchone()
+        
+        if not agendamento:
+            cursor.close()
+            conn.close()
+            flash('Agendamento não encontrado ou já foi excluído.', 'warning')
+            return redirect(url_for('index'))
+        
+        # Verifica se o usuário tem permissão para excluir (owner ou admin)
+        if not is_admin() and agendamento['usuario_id'] != g.user['id']:
+            cursor.close()
+            conn.close()
+            flash('Você não tem permissão para excluir este agendamento.', 'danger')
+            return redirect(url_for('index'))
+        
         cursor.execute('UPDATE agendamentos SET deleted_at = NOW() WHERE id = %s', (id,))
         conn.commit()
         cursor.close()
         conn.close()
         flash('Agendamento excluído com sucesso!', 'success')
     return redirect(url_for('index'))
+
+
+# --- Relatórios (Admin only) ---
+
+@app.route('/relatorios')
+@admin_required
+def relatorios():
+    """Página principal de relatórios."""
+    return render_template('relatorios.html')
+
+
+@app.route('/relatorios/dados')
+@admin_required
+def relatorios_dados():
+    """Retorna dados dos agendamentos para os relatórios em formato JSON."""
+    from datetime import datetime, timedelta
+    
+    data_inicio = request.args.get('data_inicio')
+    data_fim = request.args.get('data_fim')
+    tipo_relatorio = request.args.get('tipo', 'mensal')
+    
+    conn = get_db_connection()
+    if not conn:
+        return {'error': 'Erro ao conectar ao banco de dados'}, 500
+    
+    cursor = conn.cursor(dictionary=True)
+    
+    # Default dates: current month
+    if not data_inicio:
+        today = datetime.now()
+        data_inicio = today.replace(day=1).strftime('%Y-%m-%d')
+    if not data_fim:
+        data_fim = datetime.now().strftime('%Y-%m-%d')
+    
+    # Query base
+    base_query = """
+        SELECT a.id, a.nome_cliente, a.data_agendamento, a.hora_agendamento, 
+               a.descricao, a.usuario_id, u.nome as usuario_nome
+        FROM agendamentos a
+        LEFT JOIN usuarios u ON a.usuario_id = u.id
+        WHERE a.deleted_at IS NULL 
+        AND a.data_agendamento BETWEEN %s AND %s
+    """
+    
+    # Get all data for the period
+    cursor.execute(base_query, (data_inicio, data_fim))
+    agendamentos = cursor.fetchall()
+    
+    # Process data based on report type
+    result = {
+        'agendamentos': [],
+        'estatisticas': {
+            'total': len(agendamentos),
+            'por_usuario': {},
+            'por_dia': {},
+            'por_mes': {},
+        }
+    }
+    
+    for ag in agendamentos:
+        # Format agendamento
+        result['agendamentos'].append({
+            'id': ag['id'],
+            'nome_cliente': ag['nome_cliente'],
+            'data_agendamento': ag['data_agendamento'].strftime('%Y-%m-%d') if ag['data_agendamento'] else None,
+            'hora_agendamento': str(ag['hora_agendamento']) if ag['hora_agendamento'] else None,
+            'usuario_nome': ag['usuario_nome'],
+            'descricao': ag['descricao']
+        })
+        
+        # Statistics by user
+        usuario_nome = ag['usuario_nome'] or 'Desconhecido'
+        result['estatisticas']['por_usuario'][usuario_nome] = result['estatisticas']['por_usuario'].get(usuario_nome, 0) + 1
+        
+        # Statistics by day
+        if ag['data_agendamento']:
+            dia = ag['data_agendamento'].strftime('%Y-%m-%d')
+            result['estatisticas']['por_dia'][dia] = result['estatisticas']['por_dia'].get(dia, 0) + 1
+            
+            # Statistics by month
+            mes = ag['data_agendamento'].strftime('%Y-%m')
+            result['estatisticas']['por_mes'][mes] = result['estatisticas']['por_mes'].get(mes, 0) + 1
+    
+    cursor.close()
+    conn.close()
+    
+    return result
+
+
+@app.route('/relatorios/usuarios')
+@admin_required
+def relatorios_usuarios():
+    """Retorna dados dos usuários para os relatórios."""
+    conn = get_db_connection()
+    if not conn:
+        return {'error': 'Erro ao conectar ao banco de dados'}, 500
+    
+    cursor = conn.cursor(dictionary=True)
+    
+    # Get users with appointment counts
+    query = """
+        SELECT u.id, u.nome, u.username, u.papel, u.criado_em,
+               COUNT(a.id) as total_agendamentos
+        FROM usuarios u
+        LEFT JOIN agendamentos a ON u.id = a.usuario_id AND a.deleted_at IS NULL
+        WHERE u.deleted_at IS NULL
+        GROUP BY u.id, u.nome, u.username, u.papel, u.criado_em
+        ORDER BY total_agendamentos DESC
+    """
+    cursor.execute(query)
+    usuarios = cursor.fetchall()
+    
+    result = []
+    for u in usuarios:
+        result.append({
+            'id': u['id'],
+            'nome': u['nome'],
+            'username': u['username'],
+            'papel': u['papel'],
+            'criado_em': u['criado_em'].strftime('%Y-%m-%d') if u['criado_em'] else None,
+            'total_agendamentos': u['total_agendamentos'] or 0
+        })
+    
+    cursor.close()
+    conn.close()
+    
+    return result
+
 
 if __name__ == '__main__':
     # Para inicializar o banco de dados pela primeira vez, 
